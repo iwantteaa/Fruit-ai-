@@ -1,0 +1,822 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>FruitSense AI · Ripeness Detector</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Syne:wght@400;600;700;800&family=Outfit:wght@300;400;500;600&display=swap" rel="stylesheet">
+<style>
+/* ── Reset & Root ────────────────────────────────────── */
+*,*::before,*::after{box-sizing:border-box;margin:0;padding:0}
+:root{
+  --bg:       #07080a;
+  --s1:       #0e1015;
+  --s2:       #14161c;
+  --s3:       #1a1d26;
+  --border:   rgba(255,255,255,0.07);
+  --border2:  rgba(255,255,255,0.13);
+  --text:     #dde3f0;
+  --muted:    #6b7280;
+  --muted2:   #9aa0ad;
+  --green:    #3fb950;
+  --green2:   #1a7f37;
+  --orange:   #f0883e;
+  --red:      #f85149;
+  --blue:     #58a6ff;
+  --r:        14px;
+  --r-sm:     8px;
+  --r-lg:     20px;
+  --transition: 0.22s cubic-bezier(0.4,0,0.2,1);
+}
+html{scroll-behavior:smooth}
+body{
+  font-family:'Outfit',sans-serif;
+  background:var(--bg);
+  color:var(--text);
+  min-height:100vh;
+  overflow-x:hidden;
+  line-height:1.6;
+}
+
+/* ── Noise overlay ───────────────────────────────────── */
+body::before{
+  content:'';
+  position:fixed;inset:0;
+  background-image:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='300' height='300'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.75' numOctaves='4' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='300' height='300' filter='url(%23n)' opacity='0.03'/%3E%3C/svg%3E");
+  pointer-events:none;z-index:0;opacity:0.6;
+}
+
+/* ── Ambient glow ────────────────────────────────────── */
+.glow-orb{
+  position:fixed;border-radius:50%;filter:blur(120px);pointer-events:none;z-index:0;
+}
+.glow-orb.g1{width:500px;height:500px;background:rgba(63,185,80,0.06);top:-100px;left:-100px;}
+.glow-orb.g2{width:400px;height:400px;background:rgba(88,166,255,0.04);bottom:0;right:0;}
+
+/* ── Layout ──────────────────────────────────────────── */
+.wrap{position:relative;z-index:1;max-width:1200px;margin:0 auto;padding:0 24px;}
+
+/* ── Header ──────────────────────────────────────────── */
+header{
+  padding:28px 0 0;
+  display:flex;align-items:center;justify-content:space-between;
+  border-bottom:1px solid var(--border);
+  margin-bottom:0;
+  padding-bottom:20px;
+}
+.logo-group{display:flex;align-items:center;gap:14px;}
+.logo-badge{
+  width:44px;height:44px;border-radius:12px;
+  background:linear-gradient(135deg,#3fb950 0%,#1a7f37 100%);
+  display:flex;align-items:center;justify-content:center;
+  font-size:22px;box-shadow:0 0 20px rgba(63,185,80,0.25);
+}
+.brand-name{
+  font-family:'Syne',sans-serif;font-size:1.45rem;font-weight:800;letter-spacing:-0.02em;
+  background:linear-gradient(90deg,#3fb950,#58a6ff 60%,#f0883e);
+  -webkit-background-clip:text;-webkit-text-fill-color:transparent;
+}
+.brand-sub{font-size:0.72rem;color:var(--muted);letter-spacing:0.06em;text-transform:uppercase;margin-top:1px;}
+.header-badge{
+  display:flex;align-items:center;gap:8px;
+  background:var(--s2);border:1px solid var(--border2);
+  padding:6px 14px;border-radius:30px;font-size:0.75rem;color:var(--muted2);
+}
+.pulse-dot{width:6px;height:6px;border-radius:50%;background:var(--green);animation:blink 2s infinite;}
+@keyframes blink{0%,100%{opacity:1;box-shadow:0 0 0 0 rgba(63,185,80,0.4)}50%{opacity:0.5;box-shadow:0 0 0 4px rgba(63,185,80,0)}}
+
+/* ── Hero text ───────────────────────────────────────── */
+.hero{padding:40px 0 32px;text-align:center;}
+.hero h2{
+  font-family:'Syne',sans-serif;font-size:clamp(1.8rem,4vw,2.8rem);font-weight:800;
+  letter-spacing:-0.03em;line-height:1.15;
+  background:linear-gradient(160deg,#e6edf3 30%,#6b7280);
+  -webkit-background-clip:text;-webkit-text-fill-color:transparent;
+  margin-bottom:12px;
+}
+.hero p{color:var(--muted2);font-size:0.95rem;max-width:480px;margin:0 auto;}
+.stat-pills{display:flex;gap:10px;justify-content:center;margin-top:20px;flex-wrap:wrap;}
+.pill{
+  background:var(--s2);border:1px solid var(--border2);
+  padding:5px 14px;border-radius:30px;font-size:0.75rem;color:var(--muted2);
+  display:flex;align-items:center;gap:6px;
+}
+.pill span{color:var(--text);font-weight:600;}
+
+/* ── Tabs ────────────────────────────────────────────── */
+.tab-bar{
+  display:flex;gap:4px;background:var(--s1);
+  border:1px solid var(--border);border-radius:var(--r);
+  padding:5px;margin-bottom:28px;width:fit-content;
+}
+.tab-btn{
+  display:flex;align-items:center;gap:8px;
+  padding:9px 22px;border-radius:10px;
+  font-family:'Outfit',sans-serif;font-size:0.875rem;font-weight:500;
+  cursor:pointer;border:none;background:transparent;
+  color:var(--muted);transition:var(--transition);
+}
+.tab-btn.active{
+  background:var(--s3);color:var(--text);
+  box-shadow:inset 0 0 0 1px var(--border2);
+}
+.tab-btn:hover:not(.active){color:var(--text);}
+.live-indicator{
+  display:flex;align-items:center;gap:5px;
+  background:rgba(248,81,73,0.12);border:1px solid rgba(248,81,73,0.25);
+  padding:2px 8px;border-radius:20px;font-size:0.68rem;color:#f85149;
+}
+.live-dot2{width:5px;height:5px;border-radius:50%;background:#f85149;animation:blink 1s infinite;}
+
+/* ── Panel ───────────────────────────────────────────── */
+.panel{display:none;}
+.panel.active{display:block;animation:fadeIn 0.3s ease;}
+@keyframes fadeIn{from{opacity:0;transform:translateY(8px)}to{opacity:1;transform:translateY(0)}}
+
+/* ── Two column layout ───────────────────────────────── */
+.two-col{display:grid;grid-template-columns:1fr 1fr;gap:24px;align-items:start;}
+@media(max-width:768px){.two-col{grid-template-columns:1fr;}}
+
+/* ── Upload zone ─────────────────────────────────────── */
+.upload-card{
+  background:var(--s1);border:1px solid var(--border);
+  border-radius:var(--r-lg);overflow:hidden;
+}
+.upload-zone{
+  border:2px dashed var(--border2);border-radius:var(--r);
+  padding:48px 24px;text-align:center;cursor:pointer;
+  transition:var(--transition);position:relative;overflow:hidden;
+  margin:20px;background:var(--s2);
+}
+.upload-zone::before{
+  content:'';position:absolute;inset:0;
+  background:radial-gradient(circle at 50% 30%,rgba(63,185,80,0.05),transparent 60%);
+  opacity:0;transition:var(--transition);
+}
+.upload-zone:hover::before,.upload-zone.drag::before{opacity:1;}
+.upload-zone:hover,.upload-zone.drag{border-color:rgba(63,185,80,0.5);}
+.upload-zone input[type=file]{position:absolute;inset:0;opacity:0;cursor:pointer;}
+.upload-icon{
+  width:56px;height:56px;border-radius:14px;
+  background:var(--s3);border:1px solid var(--border2);
+  display:flex;align-items:center;justify-content:center;
+  margin:0 auto 16px;font-size:24px;
+}
+.upload-zone h3{font-family:'Syne',sans-serif;font-size:1rem;font-weight:700;margin-bottom:6px;}
+.upload-zone p{font-size:0.78rem;color:var(--muted);}
+.upload-formats{
+  display:flex;gap:6px;justify-content:center;margin-top:12px;
+}
+.fmt-tag{
+  background:var(--s3);border:1px solid var(--border);
+  padding:2px 8px;border-radius:5px;font-size:0.68rem;color:var(--muted);
+}
+
+/* ── Preview ─────────────────────────────────────────── */
+.preview-wrap{display:none;flex-direction:column;gap:14px;margin:20px;}
+.preview-wrap.show{display:flex;}
+.img-box{
+  border-radius:var(--r);overflow:hidden;
+  background:var(--s2);border:1px solid var(--border);position:relative;
+}
+.img-box img{width:100%;max-height:340px;object-fit:cover;display:block;}
+.img-caption{
+  position:absolute;bottom:0;left:0;right:0;
+  padding:8px 12px;font-size:0.72rem;color:rgba(255,255,255,0.6);
+  background:linear-gradient(0deg,rgba(0,0,0,0.7),transparent);
+}
+.btn-row{display:flex;gap:10px;}
+.btn{
+  display:inline-flex;align-items:center;gap:8px;
+  padding:10px 20px;border-radius:10px;font-family:'Outfit',sans-serif;
+  font-size:0.875rem;font-weight:500;cursor:pointer;
+  border:none;transition:var(--transition);
+}
+.btn-primary{
+  background:linear-gradient(135deg,#3fb950,#1a7f37);color:#fff;
+  box-shadow:0 0 0 0 rgba(63,185,80,0.4);
+}
+.btn-primary:hover:not(:disabled){
+  transform:translateY(-1px);
+  box-shadow:0 4px 20px rgba(63,185,80,0.35);
+}
+.btn-primary:disabled{opacity:0.45;cursor:not-allowed;transform:none !important;}
+.btn-ghost{
+  background:var(--s2);color:var(--muted2);
+  border:1px solid var(--border2);
+}
+.btn-ghost:hover{color:var(--text);border-color:rgba(255,255,255,0.2);}
+.btn svg{flex-shrink:0;}
+
+/* ── Camera ──────────────────────────────────────────── */
+.cam-card{
+  background:var(--s1);border:1px solid var(--border);
+  border-radius:var(--r-lg);overflow:hidden;
+}
+.cam-start-screen{
+  display:flex;flex-direction:column;align-items:center;
+  justify-content:center;gap:18px;padding:60px 24px;text-align:center;
+}
+.cam-icon-wrap{
+  width:72px;height:72px;border-radius:18px;
+  background:var(--s2);border:1px solid var(--border2);
+  display:flex;align-items:center;justify-content:center;font-size:32px;
+}
+.cam-start-screen h3{font-family:'Syne',sans-serif;font-weight:700;}
+.cam-start-screen p{font-size:0.82rem;color:var(--muted);max-width:260px;}
+.cam-viewport{display:none;position:relative;}
+.cam-viewport video{
+  width:100%;max-height:380px;object-fit:cover;
+  display:block;transform:scaleX(-1);
+}
+.cam-hud{position:absolute;inset:0;pointer-events:none;}
+.hud-corners{position:absolute;inset:16px;}
+.hud-corner{
+  position:absolute;width:22px;height:22px;
+  border-color:var(--green);border-style:solid;opacity:0.9;
+}
+.hud-corner.tl{top:0;left:0;border-width:2px 0 0 2px;border-top-left-radius:4px;}
+.hud-corner.tr{top:0;right:0;border-width:2px 2px 0 0;border-top-right-radius:4px;}
+.hud-corner.bl{bottom:0;left:0;border-width:0 0 2px 2px;border-bottom-left-radius:4px;}
+.hud-corner.br{bottom:0;right:0;border-width:0 2px 2px 0;border-bottom-right-radius:4px;}
+.scan-beam{
+  position:absolute;left:0;right:0;height:2px;
+  background:linear-gradient(90deg,transparent 0%,var(--green) 50%,transparent 100%);
+  animation:scan 2.5s ease-in-out infinite;opacity:0.55;
+}
+@keyframes scan{0%{top:10%}50%{top:88%}100%{top:10%}}
+.hud-status{
+  position:absolute;top:14px;right:14px;
+  display:flex;align-items:center;gap:6px;pointer-events:none;
+  background:rgba(7,8,10,0.7);padding:4px 10px;border-radius:20px;
+  font-size:0.68rem;letter-spacing:0.05em;color:#e6edf3;
+  backdrop-filter:blur(6px);border:1px solid var(--border2);
+}
+.hud-live{width:6px;height:6px;border-radius:50%;background:var(--red);animation:blink 1s infinite;}
+.cam-controls{
+  display:flex;align-items:center;justify-content:center;gap:16px;
+  padding:18px 20px;background:var(--s2);border-top:1px solid var(--border);
+  pointer-events:all;
+}
+.shutter{
+  width:60px;height:60px;border-radius:50%;
+  background:#fff;cursor:pointer;
+  border:3px solid rgba(255,255,255,0.3);
+  position:relative;transition:var(--transition);box-shadow:0 0 20px rgba(255,255,255,0.1);
+}
+.shutter::after{
+  content:'';position:absolute;inset:5px;border-radius:50%;
+  background:rgba(0,0,0,0.08);
+}
+.shutter:hover{transform:scale(1.06);box-shadow:0 0 30px rgba(255,255,255,0.2);}
+.shutter:active{transform:scale(0.94);}
+.shutter-hint{font-size:0.72rem;color:var(--muted);}
+canvas#snap{display:none;}
+
+/* ── Result card ─────────────────────────────────────── */
+.result-panel{
+  background:var(--s1);border:1px solid var(--border);
+  border-radius:var(--r-lg);overflow:hidden;
+}
+.result-empty{
+  display:flex;flex-direction:column;align-items:center;
+  justify-content:center;gap:14px;padding:60px 24px;text-align:center;
+}
+.result-empty-icon{font-size:40px;opacity:0.25;}
+.result-empty p{font-size:0.82rem;color:var(--muted);}
+.result-loading{
+  display:flex;flex-direction:column;align-items:center;
+  justify-content:center;gap:16px;padding:60px 24px;text-align:center;
+}
+.spinner-ring{
+  width:44px;height:44px;border-radius:50%;
+  border:3px solid var(--border);border-top-color:var(--green);
+  animation:spin 0.75s linear infinite;
+}
+@keyframes spin{to{transform:rotate(360deg)}}
+.result-loading p{font-size:0.82rem;color:var(--muted);}
+.result-loading small{font-size:0.7rem;color:var(--muted);opacity:0.6;}
+
+/* Result content */
+.result-header{
+  padding:20px 24px;border-bottom:1px solid var(--border);
+  display:flex;align-items:center;gap:14px;
+}
+.result-emoji{font-size:2.2rem;line-height:1;}
+.result-title{
+  font-family:'Syne',sans-serif;font-size:1.3rem;font-weight:800;
+  text-transform:capitalize;letter-spacing:-0.01em;
+}
+.result-sub{font-size:0.78rem;color:var(--muted);margin-top:2px;}
+.result-badge{
+  margin-left:auto;padding:5px 14px;border-radius:30px;
+  font-size:0.78rem;font-weight:600;flex-shrink:0;
+}
+.result-body{padding:20px 24px;display:flex;flex-direction:column;gap:18px;}
+
+/* Confidence meter */
+.conf-main{
+  display:flex;align-items:flex-end;gap:10px;margin-bottom:4px;
+}
+.conf-pct{
+  font-family:'Syne',sans-serif;font-size:2.4rem;font-weight:800;line-height:1;
+}
+.conf-label{font-size:0.75rem;color:var(--muted);margin-bottom:4px;}
+.bar-outer{height:8px;border-radius:4px;background:var(--s3);overflow:hidden;}
+.bar-inner{height:100%;border-radius:4px;transition:width 0.8s cubic-bezier(0.4,0,0.2,1);}
+
+/* Breakdown */
+.section-label{
+  font-size:0.65rem;text-transform:uppercase;letter-spacing:0.1em;
+  color:var(--muted);margin-bottom:10px;font-weight:600;
+}
+.breakdown-row{
+  display:flex;align-items:center;gap:10px;margin-bottom:8px;font-size:0.82rem;
+}
+.breakdown-name{min-width:72px;text-transform:capitalize;color:var(--muted2);}
+.breakdown-bar{flex:1;height:5px;border-radius:3px;background:var(--s3);overflow:hidden;}
+.breakdown-fill{height:100%;border-radius:3px;transition:width 0.8s ease;}
+.breakdown-pct{min-width:38px;text-align:right;font-weight:600;font-size:0.8rem;}
+
+/* Info tiles */
+.tile-grid{display:grid;grid-template-columns:1fr 1fr;gap:10px;}
+.tile{
+  background:var(--s2);border:1px solid var(--border);
+  border-radius:var(--r-sm);padding:12px 14px;
+}
+.tile-label{font-size:0.65rem;text-transform:uppercase;letter-spacing:0.08em;color:var(--muted);margin-bottom:5px;}
+.tile-value{font-size:0.88rem;font-weight:500;color:var(--text);line-height:1.3;}
+
+/* Advice */
+.advice-box{
+  background:var(--s2);border-radius:var(--r-sm);
+  padding:14px 16px;border-left:3px solid var(--green);
+  font-size:0.82rem;line-height:1.55;color:var(--muted2);
+}
+
+/* Error */
+.error-box{
+  margin:20px 24px;
+  background:rgba(248,81,73,0.07);border:1px solid rgba(248,81,73,0.2);
+  border-radius:var(--r-sm);padding:14px 16px;
+  font-size:0.82rem;color:#f85149;display:flex;gap:10px;align-items:flex-start;
+}
+
+/* ── Info note ───────────────────────────────────────── */
+.info-note{
+  background:rgba(88,166,255,0.05);border:1px solid rgba(88,166,255,0.15);
+  border-radius:var(--r-sm);padding:12px 16px;
+  font-size:0.75rem;color:var(--muted);margin:0 20px 20px;
+  display:flex;gap:10px;line-height:1.5;
+}
+.info-note svg{flex-shrink:0;margin-top:1px;color:var(--blue);}
+
+/* ── Footer ──────────────────────────────────────────── */
+footer{
+  border-top:1px solid var(--border);margin-top:60px;padding:24px 0;
+  text-align:center;font-size:0.72rem;color:var(--muted);
+}
+
+/* ── Scrollbar ───────────────────────────────────────── */
+::-webkit-scrollbar{width:6px;}
+::-webkit-scrollbar-track{background:var(--bg);}
+::-webkit-scrollbar-thumb{background:var(--s3);border-radius:3px;}
+</style>
+</head>
+<body>
+<div class="glow-orb g1"></div>
+<div class="glow-orb g2"></div>
+
+<div class="wrap">
+
+  <!-- Header -->
+  <header>
+    <div class="logo-group">
+      <div class="logo-badge">🍎</div>
+      <div>
+        <div class="brand-name">FruitSense AI</div>
+        <div class="brand-sub">Ripeness Detection System</div>
+      </div>
+    </div>
+    <div class="header-badge">
+      <span class="pulse-dot"></span>
+      <span id="modelStatus">Connecting…</span>
+    </div>
+  </header>
+
+  <!-- Hero -->
+  <div class="hero">
+    <h2>Detect Fruit Ripeness<br>Instantly &amp; Accurately</h2>
+    <p>Upload a photo or use your live camera to instantly classify fruit as ripe, unripe, or overripe using a trained EfficientNetB3 model.</p>
+    <div class="stat-pills">
+      <div class="pill">Model <span>EfficientNetB3</span></div>
+      <div class="pill">Classes <span>Ripe · Unripe · Overripe</span></div>
+      <div class="pill">Backend <span>Flask + TensorFlow</span></div>
+    </div>
+  </div>
+
+  <!-- Tabs -->
+  <div class="tab-bar">
+    <button class="tab-btn active" onclick="switchTab('upload',this)">
+      <svg width="15" height="15" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path d="M21 15v4a2 2 0 01-2 2H5a2 2 0 01-2-2v-4"/><polyline points="17 8 12 3 7 8"/><line x1="12" y1="3" x2="12" y2="15"/></svg>
+      Upload Image
+    </button>
+    <button class="tab-btn" onclick="switchTab('camera',this)">
+      <svg width="15" height="15" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path d="M23 7l-7 5 7 5V7z"/><rect x="1" y="5" width="15" height="14" rx="2"/></svg>
+      Live Camera
+      <div class="live-indicator"><span class="live-dot2"></span>LIVE</div>
+    </button>
+  </div>
+
+  <!-- ─── UPLOAD PANEL ─────────────────────────────── -->
+  <div id="panel-upload" class="panel active">
+    <div class="two-col">
+
+      <!-- Left: Upload -->
+      <div>
+        <div class="upload-card">
+          <div id="uploadZone" class="upload-zone"
+               ondragover="onDrag(event,true)" ondragleave="onDrag(event,false)" ondrop="onDrop(event)">
+            <input type="file" id="fileInput" accept="image/*" onchange="onFileChange(event)">
+            <div class="upload-icon">📁</div>
+            <h3>Drop your fruit image here</h3>
+            <p>or click to browse from your device</p>
+            <div class="upload-formats">
+              <span class="fmt-tag">JPG</span><span class="fmt-tag">PNG</span>
+              <span class="fmt-tag">WEBP</span><span class="fmt-tag">BMP</span>
+            </div>
+          </div>
+
+          <!-- Preview -->
+          <div id="previewWrap" class="preview-wrap">
+            <div class="img-box">
+              <img id="previewImg" src="" alt="Preview">
+              <div class="img-caption" id="previewCaption">Ready to analyze</div>
+            </div>
+            <div class="btn-row">
+              <button class="btn btn-primary" id="analyzeBtn" onclick="analyzeUpload()">
+                <svg width="15" height="15" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><circle cx="11" cy="11" r="8"/><path d="m21 21-4.35-4.35"/></svg>
+                Analyze
+              </button>
+              <button class="btn btn-ghost" onclick="resetUpload()">
+                <svg width="15" height="15" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><polyline points="1 4 1 10 7 10"/><path d="M3.51 15a9 9 0 102.13-9.36L1 10"/></svg>
+                Reset
+              </button>
+            </div>
+          </div>
+        </div>
+
+        <div class="info-note" style="margin-top:14px;margin-left:0;margin-right:0;">
+          <svg width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><circle cx="12" cy="12" r="10"/><path d="M12 16v-4M12 8h.01"/></svg>
+          Predictions are made by your locally trained EfficientNetB3 model served via Flask. Make sure <strong style="color:var(--text);">app.py</strong> is running on port 5000.
+        </div>
+      </div>
+
+      <!-- Right: Result -->
+      <div id="uploadResult">
+        <div class="result-panel">
+          <div class="result-empty">
+            <div class="result-empty-icon">🍊</div>
+            <p>Upload a fruit image on the left<br>to see the ripeness analysis here.</p>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- ─── CAMERA PANEL ─────────────────────────────── -->
+  <div id="panel-camera" class="panel">
+    <div class="two-col">
+
+      <!-- Left: Camera -->
+      <div>
+        <div class="cam-card">
+          <!-- Start screen -->
+          <div id="camStart" class="cam-start-screen">
+            <div class="cam-icon-wrap">📷</div>
+            <h3>Live Camera Detection</h3>
+            <p>Grant camera access, hold a fruit in front, and press capture to analyze in real time.</p>
+            <button class="btn btn-primary" onclick="startCam()">
+              <svg width="15" height="15" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><circle cx="12" cy="12" r="10"/><polygon points="10,8 16,12 10,16"/></svg>
+              Start Camera
+            </button>
+          </div>
+
+          <!-- Viewport -->
+          <div id="camViewport" class="cam-viewport">
+            <video id="camFeed" autoplay playsinline muted></video>
+            <div class="cam-hud">
+              <div class="hud-status"><span class="hud-live"></span>LIVE</div>
+              <div class="hud-corners">
+                <div class="hud-corner tl"></div>
+                <div class="hud-corner tr"></div>
+                <div class="hud-corner bl"></div>
+                <div class="hud-corner br"></div>
+              </div>
+              <div class="scan-beam"></div>
+            </div>
+            <div class="cam-controls">
+              <span class="shutter-hint">Hold fruit in frame</span>
+              <button class="shutter" onclick="captureAndAnalyze()" title="Capture & Analyze"></button>
+              <button class="btn btn-ghost" onclick="stopCam()" style="font-size:0.78rem;padding:7px 14px;">
+                <svg width="13" height="13" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><rect x="3" y="3" width="18" height="18" rx="2"/></svg>
+                Stop
+              </button>
+            </div>
+          </div>
+        </div>
+        <canvas id="snap"></canvas>
+      </div>
+
+      <!-- Right: Result -->
+      <div id="cameraResult">
+        <div class="result-panel">
+          <div class="result-empty">
+            <div class="result-empty-icon">🎯</div>
+            <p>Start your camera and capture<br>a fruit to see real-time analysis.</p>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+</div><!-- /wrap -->
+
+<footer>
+  <div class="wrap">
+    FruitSense AI · EfficientNetB3 · Flask + TensorFlow · Built for ripeness classification
+  </div>
+</footer>
+
+<script>
+// ─────────────────────────────────────────────
+// CONFIG  — change if Flask runs on different port
+// ─────────────────────────────────────────────
+const API = "http://127.0.0.1:5000";
+
+// ─────────────────────────────────────────────
+// HEALTH CHECK
+// ─────────────────────────────────────────────
+async function checkHealth() {
+  try {
+    const r = await fetch(`${API}/health`, { signal: AbortSignal.timeout(4000) });
+    const d = await r.json();
+    const el = document.getElementById("modelStatus");
+    if (d.model_loaded) {
+      el.textContent = "Model Ready";
+      el.style.color = "#3fb950";
+      document.querySelector(".pulse-dot").style.background = "#3fb950";
+    } else {
+      el.textContent = "Model Not Loaded";
+      el.style.color = "#f0883e";
+      document.querySelector(".pulse-dot").style.background = "#f0883e";
+    }
+  } catch {
+    const el = document.getElementById("modelStatus");
+    el.textContent = "Server Offline";
+    el.style.color = "#f85149";
+    document.querySelector(".pulse-dot").style.background = "#f85149";
+    document.querySelector(".pulse-dot").style.animation = "none";
+  }
+}
+checkHealth();
+setInterval(checkHealth, 15000);
+
+// ─────────────────────────────────────────────
+// TABS
+// ─────────────────────────────────────────────
+function switchTab(tab, btn) {
+  document.querySelectorAll(".tab-btn").forEach(b => b.classList.remove("active"));
+  document.querySelectorAll(".panel").forEach(p => p.classList.remove("active"));
+  btn.classList.add("active");
+  document.getElementById("panel-" + tab).classList.add("active");
+}
+
+// ─────────────────────────────────────────────
+// UPLOAD
+// ─────────────────────────────────────────────
+let uploadB64 = null;
+
+function onDrag(e, active) {
+  e.preventDefault();
+  document.getElementById("uploadZone").classList.toggle("drag", active);
+}
+function onDrop(e) {
+  e.preventDefault();
+  onDrag(e, false);
+  const f = e.dataTransfer.files[0];
+  if (f && f.type.startsWith("image/")) loadFile(f);
+}
+function onFileChange(e) {
+  const f = e.target.files[0];
+  if (f) loadFile(f);
+}
+function loadFile(file) {
+  const reader = new FileReader();
+  reader.onload = ev => {
+    uploadB64 = ev.target.result;
+    document.getElementById("previewImg").src = uploadB64;
+    document.getElementById("previewCaption").textContent = `${file.name}  ·  ${(file.size/1024).toFixed(1)} KB`;
+    document.getElementById("previewWrap").classList.add("show");
+    document.getElementById("uploadZone").style.display = "none";
+  };
+  reader.readAsDataURL(file);
+}
+function resetUpload() {
+  uploadB64 = null;
+  document.getElementById("previewWrap").classList.remove("show");
+  document.getElementById("uploadZone").style.display = "";
+  document.getElementById("fileInput").value = "";
+  setResultEmpty("uploadResult", "🍊", "Upload a fruit image on the left<br>to see the ripeness analysis here.");
+}
+async function analyzeUpload() {
+  if (!uploadB64) return;
+  const btn = document.getElementById("analyzeBtn");
+  btn.disabled = true;
+  setResultLoading("uploadResult");
+  const b64 = uploadB64.includes(",") ? uploadB64.split(",")[1] : uploadB64;
+  const result = await callPredict(b64);
+  renderResult("uploadResult", result);
+  btn.disabled = false;
+}
+
+// ─────────────────────────────────────────────
+// CAMERA
+// ─────────────────────────────────────────────
+let stream = null;
+
+async function startCam() {
+  try {
+    stream = await navigator.mediaDevices.getUserMedia({
+      video: { facingMode: { ideal: "environment" }, width: { ideal: 1280 }, height: { ideal: 720 } }
+    });
+    document.getElementById("camFeed").srcObject = stream;
+    document.getElementById("camStart").style.display = "none";
+    document.getElementById("camViewport").style.display = "block";
+  } catch(err) {
+    alert("Camera access denied.\n\nPlease allow camera permissions and try again.\n\n" + err.message);
+  }
+}
+function stopCam() {
+  if (stream) { stream.getTracks().forEach(t => t.stop()); stream = null; }
+  document.getElementById("camViewport").style.display = "none";
+  document.getElementById("camStart").style.display = "flex";
+}
+async function captureAndAnalyze() {
+  const video  = document.getElementById("camFeed");
+  const canvas = document.getElementById("snap");
+  canvas.width  = video.videoWidth  || 640;
+  canvas.height = video.videoHeight || 480;
+  const ctx = canvas.getContext("2d");
+  ctx.save(); ctx.scale(-1,1); ctx.drawImage(video, -canvas.width, 0); ctx.restore();
+  const b64 = canvas.toDataURL("image/jpeg", 0.92).split(",")[1];
+  setResultLoading("cameraResult");
+  const result = await callPredict(b64);
+  renderResult("cameraResult", result);
+}
+
+// ─────────────────────────────────────────────
+// API
+// ─────────────────────────────────────────────
+async function callPredict(b64) {
+  try {
+    const res = await fetch(`${API}/predict`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ image: b64 }),
+      signal: AbortSignal.timeout(20000)
+    });
+    if (!res.ok) {
+      const err = await res.json().catch(() => ({}));
+      throw new Error(err.error || `HTTP ${res.status}`);
+    }
+    return await res.json();
+  } catch(e) {
+    return { error: e.message || "Request failed. Is app.py running?" };
+  }
+}
+
+// ─────────────────────────────────────────────
+// RENDER HELPERS
+// ─────────────────────────────────────────────
+function setResultEmpty(id, icon, msg) {
+  document.getElementById(id).innerHTML = `
+    <div class="result-panel">
+      <div class="result-empty">
+        <div class="result-empty-icon">${icon}</div>
+        <p>${msg}</p>
+      </div>
+    </div>`;
+}
+function setResultLoading(id) {
+  document.getElementById(id).innerHTML = `
+    <div class="result-panel">
+      <div class="result-loading">
+        <div class="spinner-ring"></div>
+        <p>Analyzing…</p>
+        <small>Running inference on your model</small>
+      </div>
+    </div>`;
+}
+
+function renderResult(id, d) {
+  if (d.error) {
+    document.getElementById(id).innerHTML = `
+      <div class="result-panel">
+        <div class="error-box">
+          <svg width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><circle cx="12" cy="12" r="10"/><line x1="15" y1="9" x2="9" y2="15"/><line x1="9" y1="9" x2="15" y2="15"/></svg>
+          <div><strong>Error</strong><br>${d.error}</div>
+        </div>
+      </div>`;
+    return;
+  }
+
+  const color = d.color || "#888";
+  const emoji = d.ripeness === "ripe" ? "🟢" : d.ripeness === "overripe" ? "🔴" : "🟡";
+
+  const breakdownHTML = (d.breakdown || []).map(b => {
+    const c = b.label === "ripe" ? "#3fb950" : b.label === "unripe" ? "#f0883e" : "#f85149";
+    return `
+      <div class="breakdown-row">
+        <span class="breakdown-name">${b.label}</span>
+        <div class="breakdown-bar"><div class="breakdown-fill" style="width:0%;background:${c};" data-w="${b.confidence}"></div></div>
+        <span class="breakdown-pct" style="color:${c}">${b.confidence.toFixed(1)}%</span>
+      </div>`;
+  }).join("");
+
+  document.getElementById(id).innerHTML = `
+    <div class="result-panel" style="animation:fadeIn 0.35s ease;">
+      <div class="result-header">
+        <div style="font-size:2rem;line-height:1;">${emoji}</div>
+        <div>
+          <div class="result-title" style="color:${color};">${d.ripeness}</div>
+          <div class="result-sub">${d.model_version || "FruitSense Model"}</div>
+        </div>
+        <div class="result-badge" style="background:${color}18;border:1px solid ${color}44;color:${color};">
+          ${d.confidence.toFixed(1)}% sure
+        </div>
+      </div>
+
+      <div class="result-body">
+        <!-- Confidence -->
+        <div>
+          <div class="section-label">Confidence Score</div>
+          <div class="conf-main">
+            <div class="conf-pct" style="color:${color};">${d.confidence.toFixed(1)}<span style="font-size:1rem;color:var(--muted);">%</span></div>
+          </div>
+          <div class="bar-outer">
+            <div class="bar-inner" style="width:0%;background:${color};" data-w="${d.confidence}" id="mainBar_${id}"></div>
+          </div>
+        </div>
+
+        <!-- Breakdown -->
+        <div>
+          <div class="section-label">Class Probability Breakdown</div>
+          ${breakdownHTML}
+        </div>
+
+        <!-- Info tiles -->
+        <div class="tile-grid">
+            <div class="tile">
+                <div class="tile-label">Shelf Life</div>
+                <div class="tile-value">${d.shelf_life || "—"}</div>
+                </div>
+        <div class="tile">
+            <div class="tile-label">Status</div>
+            <div class="tile-value" style="color:${color};text-transform:capitalize;">
+                ${d.ripeness}
+                </div>
+                </div>
+
+  <!-- ✅ NEW HARVEST TILE -->
+  <div class="tile">
+    <div class="tile-label">Harvest Decision</div>
+    <div class="tile-value" style="font-weight:600;">
+      ${d.harvest || "Not available"}
+    </div>
+  </div>
+</div>
+
+        <!-- Advice -->
+        <div>
+          <div class="section-label">Recommendation</div>
+          <div class="advice-box" style="border-left-color:${color};">
+            ${d.advice || "No advice available."}
+          </div>
+        </div>
+      </div>
+    </div>`;
+
+  // Animate bars after paint
+  requestAnimationFrame(() => {
+    setTimeout(() => {
+      document.querySelectorAll(".bar-inner[data-w], .breakdown-fill[data-w]").forEach(el => {
+        el.style.width = el.dataset.w + "%";
+      });
+    }, 80);
+  });
+}
+</script>
+</body>
+</html>
